@@ -421,6 +421,8 @@
     <string name="spoofing_title">Spoofing</string>
     <string name="spoofing_summary">Play Integrity, device identity, and app overrides</string>
     <string name="spoofing_integrity_category">Integrity</string>
+    <string name="cert_overlay_title">Spoof certified properties</string>
+    <string name="cert_overlay_summary">Build fields for Play Services and the Play Store. Play Services restarts when this changes</string>
     <string name="spoofing_identity_category">Device identity</string>
     <string name="spoofing_app_specific_category">App-specific overrides</string>
     <string name="tricky_store_title">Attestation</string>
@@ -429,6 +431,7 @@
     <string name="play_integrity_fix_summary">Fingerprint and build fields served to DroidGuard</string>
     <string name="spoofing_pixel_props_title">Pixel props</string>
     <string name="spoofing_pixel_props_summary">Spoof selected apps as a Pixel</string>
+    <string name="pixel_props_fetch_catalog">Fetch a fingerprint catalog first. The model list comes from that catalog.</string>
     <string name="spoofing_photos_title">Google Photos</string>
     <string name="spoofing_photos_summary">Spoof Google Photos as a Pixel XL</string>
     <string name="spoofing_reset_defaults_title">Reset to defaults</string>
@@ -438,6 +441,9 @@
     <string name="spoofing_reset_defaults_done">Spoofing settings reset</string>
     <string name="pif_no_config">No configuration</string>
     <string name="pif_active_model">Active: <xliff:g id="model" example="Pixel 6a">%1$s</xliff:g></string>
+    <string name="pif_catalog_repo_title">Fingerprint catalog</string>
+    <string name="pif_catalog_repo_summary">GitHub repository, as owner/name. Empty uses <xliff:g id="repo" example="PixelOS-External/pixel_catalog">%1$s</xliff:g>. The file is main/catalog.json.</string>
+    <string name="pif_catalog_repo_invalid">Enter a GitHub repository as owner/name</string>
     <string name="pif_fetch">Fetch Pixel fingerprint</string>
     <string name="pif_import">Import configuration</string>
     <string name="pif_delete">Delete configuration</string>
@@ -463,7 +469,8 @@
     <string name="pif_spoof_signature_title">Spoof ROM signature</string>
     <string name="pif_spoof_signature_summary">Experimental signature presented to DroidGuard</string>
     <string name="pif_vending_finger_title">Play Store fingerprint</string>
-    <string name="pif_vending_finger_summary">Also present the fingerprint to the Play Store. Leave off unless you need it</string>
+    <string name="pif_vending_finger_summary">Also present the fingerprint to the Play Store. Clear Play Store data after changing this</string>
+    <string name="pif_vending_finger_wipe_message">Play Store keeps the previous fingerprint in its data. Clear Play Store data for this change to take effect? This signs you out and clears its local cache and download queue.</string>
     <string name="pif_vending_finger_custom">Custom Play Store fingerprint: <xliff:g id="fingerprint" example="google/bluejay/...">%1$s</xliff:g></string>
     <string name="pif_vending_sdk_title">Spoof Play Store SDK</string>
     <string name="pif_vending_sdk_summary">Present SDK 32 to the Play Store. Never raised above the real SDK. Leave off unless testing</string>

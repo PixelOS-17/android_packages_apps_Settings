@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package com.android.settings.development.spoof;
+package com.android.settings.system.spoof;
 
 import android.app.settings.SettingsEnums;
 import android.content.ContentResolver;
@@ -27,21 +27,19 @@ import androidx.preference.SwitchPreferenceCompat;
 import com.android.internal.util.custom.PixelDeviceRepository;
 import com.android.settings.R;
 import com.android.settings.dashboard.DashboardFragment;
-import com.android.settings.development.DeveloperOptionAwareMixin;
 import com.android.settings.search.BaseSearchIndexProvider;
-import com.android.settingslib.development.DevelopmentSettingsEnabler;
 import com.android.settingslib.search.SearchIndexable;
 
 import java.util.ArrayList;
 import java.util.List;
 
 @SearchIndexable
-public class PixelPropsSettings extends DashboardFragment implements DeveloperOptionAwareMixin {
+public class PixelPropsSettings extends DashboardFragment {
     private static final String TAG = "PixelPropsSettings";
 
     @Override
     public int getMetricsCategory() {
-        return SettingsEnums.DEVELOPMENT;
+        return SettingsEnums.SETTINGS_SYSTEM_CATEGORY;
     }
 
     @Override
@@ -67,34 +65,49 @@ public class PixelPropsSettings extends DashboardFragment implements DeveloperOp
                 return true;
             });
         }
+        bindModel();
+    }
+
+    private void bindModel() {
         ListPreference model = findPreference("pi_pp_model");
-        if (model != null) {
-            List<String> order = new ArrayList<>(PixelDeviceRepository.PICKER_ORDER);
-            String stored = SpoofStore.getString(cr, SpoofStore.PP_MODEL);
-            if (stored != null && !stored.isEmpty() && !order.contains(stored)) {
-                order.add(stored);
-            }
-            String[] values = order.toArray(new String[0]);
-            String[] labels = new String[values.length];
-            for (int i = 0; i < values.length; i++) {
-                String name = PixelDeviceRepository.DEVICE_MODEL_MAP.get(values[i]);
-                labels[i] = name == null ? values[i] : name;
-            }
-            model.setEntries(labels);
-            model.setEntryValues(values);
-            String current = (stored == null || stored.isEmpty())
-                    ? PixelDeviceRepository.getDefaultPhoneCodename()
-                    : stored;
-            model.setValue(current);
-            model.setSummary(labelFor(current));
-            model.setOnPreferenceChangeListener((p, value) -> {
-                String codename = String.valueOf(value);
-                SpoofStore.putString(cr, SpoofStore.PP_MODEL, codename);
-                model.setSummary(labelFor(codename));
-                stopTargets(cr);
-                return true;
-            });
+        if (model == null) return;
+        android.content.Context context = requireContext();
+        ContentResolver cr = context.getContentResolver();
+        List<String> order = new ArrayList<>(PixelDeviceRepository.pickerOrder(context));
+        if (order.isEmpty()) {
+            model.setEnabled(false);
+            model.setEntries(new String[0]);
+            model.setEntryValues(new String[0]);
+            model.setSummary(R.string.pixel_props_fetch_catalog);
+            return;
         }
+        model.setEnabled(true);
+        model.setOnPreferenceChangeListener(null);
+        String stored = SpoofStore.getString(cr, SpoofStore.PP_MODEL);
+        if (stored != null && !stored.isEmpty() && !order.contains(stored)) {
+            order.add(stored);
+        }
+        String[] values = order.toArray(new String[0]);
+        String[] labels = new String[values.length];
+        for (int i = 0; i < values.length; i++) {
+            String name = PixelDeviceRepository.modelName(context, values[i]);
+            labels[i] = name == null ? values[i] : name;
+        }
+        model.setEntries(labels);
+        model.setEntryValues(values);
+        String current = (stored == null || stored.isEmpty())
+                ? PixelDeviceRepository.getDefaultPhoneCodename(context)
+                : stored;
+        if (current == null) current = values[0];
+        model.setValue(current);
+        model.setSummary(labelFor(current));
+        model.setOnPreferenceChangeListener((p, value) -> {
+            String codename = String.valueOf(value);
+            SpoofStore.putString(cr, SpoofStore.PP_MODEL, codename);
+            model.setSummary(labelFor(codename));
+            stopTargets(cr);
+            return true;
+        });
     }
 
     @Override
@@ -105,10 +118,11 @@ public class PixelPropsSettings extends DashboardFragment implements DeveloperOp
             enabled.setChecked(SpoofStore.getInt(requireContext().getContentResolver(), false,
                     Settings.Secure.PI_PP_SPOOF, 1) != 0);
         }
+        bindModel();
     }
 
-    private static String labelFor(String codename) {
-        String name = PixelDeviceRepository.DEVICE_MODEL_MAP.get(codename);
+    private String labelFor(String codename) {
+        String name = PixelDeviceRepository.modelName(requireContext(), codename);
         return name == null ? codename : name;
     }
 
@@ -122,10 +136,5 @@ public class PixelPropsSettings extends DashboardFragment implements DeveloperOp
     }
 
     public static final BaseSearchIndexProvider SEARCH_INDEX_DATA_PROVIDER =
-            new BaseSearchIndexProvider(R.xml.pixel_props_settings) {
-                @Override
-                protected boolean isPageSearchEnabled(android.content.Context context) {
-                    return DevelopmentSettingsEnabler.isDevelopmentSettingsEnabled(context);
-                }
-            };
+            new BaseSearchIndexProvider(R.xml.pixel_props_settings);
 }

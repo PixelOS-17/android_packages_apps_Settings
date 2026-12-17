@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-package com.android.settings.development.spoof;
+package com.android.settings.system.spoof;
 
 import android.app.settings.SettingsEnums;
 import android.content.ContentResolver;
@@ -27,6 +27,7 @@ import android.widget.Toast;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AlertDialog;
+import androidx.preference.EditTextPreference;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceCategory;
 import androidx.preference.SwitchPreferenceCompat;
@@ -34,9 +35,7 @@ import androidx.preference.SwitchPreferenceCompat;
 import com.android.internal.util.custom.PixelDeviceRepository;
 import com.android.settings.R;
 import com.android.settings.dashboard.DashboardFragment;
-import com.android.settings.development.DeveloperOptionAwareMixin;
 import com.android.settings.search.BaseSearchIndexProvider;
-import com.android.settingslib.development.DevelopmentSettingsEnabler;
 import com.android.settingslib.search.SearchIndexable;
 
 import org.json.JSONException;
@@ -46,8 +45,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 @SearchIndexable
-public class PifSettings extends DashboardFragment implements DeveloperOptionAwareMixin {
+public class PifSettings extends DashboardFragment {
     private static final String TAG = "PifSettings";
+    private static final String KEY_VENDING_FINGER = "spoofVendingFinger";
     private static final String[] FLAGS = {
             "spoofBuild", "spoofProps", "spoofProvider", "spoofSignature",
     };
@@ -63,7 +63,7 @@ public class PifSettings extends DashboardFragment implements DeveloperOptionAwa
 
     @Override
     public int getMetricsCategory() {
-        return SettingsEnums.DEVELOPMENT;
+        return SettingsEnums.SETTINGS_SYSTEM_CATEGORY;
     }
 
     @Override
@@ -79,6 +79,7 @@ public class PifSettings extends DashboardFragment implements DeveloperOptionAwa
     @Override
     public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
         super.onCreatePreferences(savedInstanceState, rootKey);
+        bindCatalogRepo();
         Preference fetch = findPreference("pif_fetch");
         if (fetch != null) {
             fetch.setOnPreferenceClickListener(p -> {
@@ -108,10 +109,12 @@ public class PifSettings extends DashboardFragment implements DeveloperOptionAwa
                 return true;
             });
         }
-        SwitchPreferenceCompat finger = findPreference("spoofVendingFinger");
+        SwitchPreferenceCompat finger = findPreference(KEY_VENDING_FINGER);
         if (finger != null) {
             finger.setOnPreferenceChangeListener((p, value) -> {
-                writeRaw("spoofVendingFinger", Boolean.TRUE.equals(value) ? "1" : "0", false);
+                writeRaw(KEY_VENDING_FINGER, Boolean.TRUE.equals(value) ? "1" : "0", false);
+                SpoofStore.confirmClearPlayStore(requireContext(),
+                        R.string.pif_vending_finger_wipe_message);
                 return true;
             });
         }
@@ -147,14 +150,15 @@ public class PifSettings extends DashboardFragment implements DeveloperOptionAwa
             pref.setEnabled(hasConfig);
             pref.setChecked(SpoofStore.flagOn(config, FLAGS[i], FLAG_DEFAULTS[i]));
         }
-        String finger = config.optString("spoofVendingFinger", "0");
-        SwitchPreferenceCompat fingerPref = findPreference("spoofVendingFinger");
+        String finger = config.optString(KEY_VENDING_FINGER, "");
+        SwitchPreferenceCompat fingerPref = findPreference(KEY_VENDING_FINGER);
         if (fingerPref != null) {
             fingerPref.setEnabled(hasConfig);
-            boolean custom = !finger.isEmpty() && !"0".equals(finger) && !"1".equals(finger)
+            boolean unset = !config.has(KEY_VENDING_FINGER) || finger.isEmpty();
+            boolean custom = !unset && !"0".equals(finger) && !"1".equals(finger)
                     && !"true".equalsIgnoreCase(finger) && !"false".equalsIgnoreCase(finger);
-            fingerPref.setChecked(!"0".equals(finger) && !"false".equalsIgnoreCase(finger)
-                    && !finger.isEmpty());
+            fingerPref.setChecked(unset ? defaultVendingFinger()
+                    : !"0".equals(finger) && !"false".equalsIgnoreCase(finger));
             fingerPref.setSummary(custom
                     ? getString(R.string.pif_vending_finger_custom, finger)
                     : getString(R.string.pif_vending_finger_summary));
@@ -273,21 +277,58 @@ public class PifSettings extends DashboardFragment implements DeveloperOptionAwa
         }
     }
 
+    private void bindCatalogRepo() {
+        EditTextPreference repo = findPreference("pif_catalog_repo");
+        if (repo == null) return;
+        repo.setOnBindEditTextListener(edit -> edit.setSingleLine(true));
+        repo.setOnPreferenceChangeListener((p, value) -> {
+            String text = value == null ? "" : String.valueOf(value).trim();
+            if (!text.isEmpty()) {
+                try {
+                    text = PixelDeviceRepository.normalizeCatalogRepo(requireContext(), text);
+                } catch (IllegalArgumentException ex) {
+                    toast(getString(R.string.pif_catalog_repo_invalid));
+                    return false;
+                }
+            }
+            repo.setText(text);
+            applyRepoSummary(repo, text);
+            return false;
+        });
+        applyRepoSummary(repo, repo.getText());
+    }
+
+    private void applyRepoSummary(EditTextPreference repo, String text) {
+        if (text == null || text.trim().isEmpty()) {
+            repo.setSummary(getString(R.string.pif_catalog_repo_summary,
+                    PixelDeviceRepository.defaultCatalogRepo(requireContext())));
+        } else {
+            repo.setSummary(text.trim());
+        }
+    }
+
+    private String catalogRepo() {
+        EditTextPreference repo = findPreference("pif_catalog_repo");
+        if (repo == null || repo.getText() == null) return "";
+        return repo.getText().trim();
+    }
+
     private void fetchProfiles() {
         if (mFetching || !isAdded()) return;
         mFetching = true;
         Preference fetch = findPreference("pif_fetch");
         if (fetch != null) fetch.setEnabled(false);
-        android.content.Context context = requireContext();
+        String repo = catalogRepo();
+        android.content.Context context = getContext();
         new Thread(() -> {
-            List<PixelDeviceRepository.PixelProfile> profiles = null;
+            PixelDeviceRepository.Catalog catalog = null;
             Exception error = null;
             try {
-                profiles = PixelDeviceRepository.getProfiles(context, true);
+                catalog = PixelDeviceRepository.fetchPifCatalog(context, repo);
             } catch (Exception e) {
                 error = e;
             }
-            List<PixelDeviceRepository.PixelProfile> result = profiles;
+            PixelDeviceRepository.Catalog result = catalog;
             Exception failure = error;
             android.app.Activity activity = getActivity();
             if (activity == null) {
@@ -302,12 +343,13 @@ public class PifSettings extends DashboardFragment implements DeveloperOptionAwa
                             failure.getMessage() == null ? "error" : failure.getMessage()));
                     return;
                 }
-                showProfiles(result);
+                showProfiles(result.profiles, result.defaultCodename, result.generationOrder);
             });
         }, "pif-fetch").start();
     }
 
-    private void showProfiles(List<PixelDeviceRepository.PixelProfile> profiles) {
+    private void showProfiles(List<PixelDeviceRepository.PixelProfile> profiles,
+            String defaultCodename, List<String> generationOrder) {
         mFetching = false;
         Preference fetch = findPreference("pif_fetch");
         if (fetch != null) fetch.setEnabled(true);
@@ -316,7 +358,12 @@ public class PifSettings extends DashboardFragment implements DeveloperOptionAwa
             toast(getString(R.string.pif_no_devices));
             return;
         }
-        String recommended = PixelDeviceRepository.getDefaultPifCodename(profiles);
+        String recommended = PixelDeviceRepository.getDefaultPifCodename(
+                profiles, defaultCodename, generationOrder);
+        if (recommended == null) {
+            toast(getString(R.string.pif_no_devices));
+            return;
+        }
         String[] labels = new String[profiles.size()];
         int checked = 0;
         for (int i = 0; i < profiles.size(); i++) {
@@ -356,16 +403,16 @@ public class PifSettings extends DashboardFragment implements DeveloperOptionAwa
         }
     }
 
+    private boolean defaultVendingFinger() {
+        return getResources().getBoolean(
+                com.android.internal.R.bool.config_defaultSpoofPlayStoreFingerprint);
+    }
+
     private void toast(String message) {
         if (!isAdded()) return;
         Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show();
     }
 
     public static final BaseSearchIndexProvider SEARCH_INDEX_DATA_PROVIDER =
-            new BaseSearchIndexProvider(R.xml.pif_settings) {
-                @Override
-                protected boolean isPageSearchEnabled(android.content.Context context) {
-                    return DevelopmentSettingsEnabler.isDevelopmentSettingsEnabled(context);
-                }
-            };
+            new BaseSearchIndexProvider(R.xml.pif_settings);
 }
